@@ -17,7 +17,9 @@ any machine that mounts the server.
   posts itself in `/srv/keen.$user.PID` and mounts on `/mnt/keen` (`-s NAME`,
   `-m DIR` change both). Elsewhere it listens on `-a unix!PATH` or
   `-a tcp!HOST!PORT`. `-d DIR` is the directory new sessions start in. It
-  reads keen's configuration (`$home/.keen/configs.json`) as keen does.
+  reads keen's configuration (`$home/.keen/configs.json`) as keen does, and
+  starts the MCP servers of `$home/.keen/mcp/configs.json` (`-mcp-config`),
+  whose tools the sessions get as keen's REPL gives them (skills).
 - `Keen` (`cmd/Keen`) is a session in an acme window. Run it from acme's tag
   in a directory. If nothing is mounted on `/mnt/keen` it starts keenfs.
 
@@ -26,12 +28,12 @@ The files (`internal/keenfs`):
 | File | What |
 |---|---|
 | `/mnt/keen/new` | read: makes a session and gives its number N |
-| `/mnt/keen/ctl` | read: directory, provider, model |
+| `/mnt/keen/ctl` | read: directory, provider, model, the MCP servers (`mcp NAME STATE tools N`) |
 | `N/prompt` | write: a prompt starts a turn |
 | `N/log` | read: the conversation as text; at its end the read waits while a turn runs |
-| `N/events` | read: the same as lines for programs (`text`, `tool`, `result`, `ask`, `done`, `error`, ...); at its end the read waits until the session is closed |
-| `N/ask` | write `allow`, `session` (this tool from now on) or `deny` to answer a tool's question (`?` in the log) |
-| `N/ctl` | read: the session's state; write `stop`, `mode build`, `mode plan`, `mode yolo`, `clear`, `cd DIR` (before the first prompt), `close` |
+| `N/events` | read: the same as lines for programs (`user`, `text`, `tool`, `end`, `diff`, `ask`, `question`, `answer`, `done`, `error`, ...); at its end the read waits until the session is closed |
+| `N/ask` | read: what is pending. Write `allow`, `session` (this tool from now on) or `deny` to answer a tool's request; the number of an option, other words, or `cancel` to answer the agent's question (ask_user). Both show as `?` in the log |
+| `N/ctl` | read: the session's state (`idle`, `busy`, `asking`: a tool's request, `question`: the agent's); write `stop`, `mode build`, `mode plan`, `mode yolo`, `clear`, `cd DIR` (before the first prompt), `close` |
 
 ```rc
 n=`{cat /mnt/keen/new}
@@ -57,6 +59,11 @@ cat /mnt/keen/$n/log
   plan9port's name space. Its 9P client exists only off Plan 9, so
   `internal/ninep`'s tests run on the host.
 - Go's `syscall.ELOOP` for plan9 comes from 9space's Go (patch 0018).
+- `internal/lru` replaces hashicorp/golang-lru (MPL-2.0): 9space's CD
+  carries MPL code only in the browser.
+- `app.LoadRuntime`, `app.StartMCP` and `app.SyncMCPSkills` are the REPL's
+  code, moved out of the Bubble Tea packages, so that keenfs and the REPL
+  share them.
 
 ## Build
 
@@ -68,6 +75,11 @@ objtype=arm64 scripts/9space-build.sh
 The script writes `go.work`, which adds `MCP_DIR`, and builds with 9space's
 Go (`GO_DIR`). The tests run on Linux:
 `go test ./internal/ninep ./internal/app ./internal/cli/...`.
+
+`scripts/cd-files.sh DEST OBJTYPE` builds the programs and puts them, an
+example configuration (`plan9/configs.example.json`), keen's licence and the
+licences of Go and of the linked modules into a staged root: the tree's
+`stage-dist.sh` with `KEEN=1`, `dist/bin/mkcd -keen`.
 
 The wiki's page Developing (`dist/wiki/Developing.md`) describes the setup
 on 9space.

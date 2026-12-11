@@ -302,10 +302,11 @@ func (s *Session) permissions() {
 }
 
 func question(r *replpermissions.Request) string {
-	what := strings.Join(strings.Fields(r.Path), " ") // a call's arguments may be JSON on lines
+	what := r.Path
 	if r.ResolvedPath != "" && r.ResolvedPath != r.Path {
 		what += " (" + r.ResolvedPath + ")"
 	}
+	what = strings.Join(strings.Fields(what), " ") // an MCP call's arguments are JSON on lines
 	if r.IsDangerous {
 		return fmt.Sprintf("%s wants to run a dangerous command: %s; echo allow or deny >ask", r.ToolName, what)
 	}

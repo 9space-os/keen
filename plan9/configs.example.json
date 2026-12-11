@@ -1,0 +1,11 @@
+{
+  "active_provider": "openai-compatible",
+  "active_model": "qwen",
+  "providers": {
+    "openai-compatible": {
+      "models": ["qwen"],
+      "api_key": "none",
+      "base_url": "http://HOST:8080/v1"
+    }
+  }
+}

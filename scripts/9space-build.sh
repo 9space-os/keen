@@ -21,6 +21,7 @@ WORK
 mkdir -p "out/$objtype"
 for p in keenfs Keen; do
 	[ -d "cmd/$p" ] || continue
-	GOOS=plan9 GOARCH=$objtype "$GO" build -trimpath -o "out/$objtype/$p" "./cmd/$p"
+	# -s -w: without Go's symbol table and DWARF, as 9front-mcp on the CD
+	GOOS=plan9 GOARCH=$objtype CGO_ENABLED=0 "$GO" build -trimpath "-ldflags=-s -w" -o "out/$objtype/$p" "./cmd/$p"
 	echo "out/$objtype/$p"
 done
