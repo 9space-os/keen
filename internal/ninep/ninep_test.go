@@ -1,3 +1,8 @@
+//go:build !plan9
+
+// The tests use the 9P client of 9fans-go, which exists only off Plan 9
+// (there the kernel is the client); they run on the host.
+
 package ninep
 
 import (
@@ -9,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"9fans.net/go/plan9"
-	"9fans.net/go/plan9/client"
+	"github.com/fhs/9fans-go/plan9"
+	"github.com/fhs/9fans-go/plan9/client"
 )
 
 // block is a handle whose reads wait until their context ends.

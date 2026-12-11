@@ -1,8 +1,9 @@
 // Keen is keen's agent in an acme window, by keenfs (/mnt/keen).
 //
 // Run from acme (Keen in a tag): a new session in the window's directory, or
-// with -n N the session N. Text typed after the output is the prompt; Send
-// sends it. The tag's Stop ends the turn, Allow, Session and Deny answer the
+// with -n N the session N. Text typed after the output is the prompt; a
+// newline typed at its end sends it, as in win, and so does Send (for text
+// with newlines of its own, pasted). The tag's Stop ends the turn, Allow, Session and Deny answer the
 // agent's question, Clear starts the conversation anew, Mode build|plan|yolo
 // sets the mode; Del closes the session. File names in the output are
 // plumbed as anywhere in acme.
@@ -29,7 +30,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"9fans.net/go/acme"
+	"github.com/fhs/9fans-go/acme"
 )
 
 var mnt string
@@ -214,6 +215,11 @@ func (k *keen) events() {
 				}
 			}
 			k.mu.Unlock()
+			if e.C1 == 'K' && e.C2 == 'I' && string(e.Text) == "\n" && k.atEnd(e.Q1) {
+				if err := k.send(); err != nil {
+					k.w.Errf("Send: %v", err)
+				}
+			}
 		case 'x', 'X':
 			if !k.execute(strings.TrimSpace(string(e.Text))) {
 				k.w.WriteEvent(e)
@@ -255,6 +261,17 @@ func (k *keen) execute(cmd string) bool {
 		k.w.Errf("%s: %v", f[0], err)
 	}
 	return true
+}
+
+// atEnd: q is the end of the body.
+func (k *keen) atEnd(q int) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err := k.w.Addr("$"); err != nil {
+		return false
+	}
+	q0, _, err := k.w.ReadAddr()
+	return err == nil && q0 == q
 }
 
 // send takes the text after the output point out of the window and writes

@@ -18,7 +18,7 @@ import (
 	"io"
 	"sync"
 
-	"9fans.net/go/plan9"
+	"github.com/fhs/9fans-go/plan9"
 )
 
 // Node is a file or a directory; Stat gives its Dir (name, qid, mode, length).
@@ -73,9 +73,11 @@ type fid struct {
 
 func (f *fid) node() Node { return f.path[len(f.path)-1] }
 
+// request is a read or write in progress.
 type request struct {
+	tag     uint16
 	cancel  context.CancelFunc
-	flushed bool
+	flushed bool // its Rflush is sent; its answer must not be
 }
 
 type conn struct {
@@ -125,19 +127,9 @@ func (c *conn) clunkAll() {
 	}
 }
 
-// respond sends r for tag unless the request was flushed.
+// respond sends r for tag: the answer to a request handled in order.
 func (c *conn) respond(tag uint16, r *plan9.Fcall) {
-	c.mu.Lock()
-	if q := c.reqs[tag]; q != nil {
-		delete(c.reqs, tag)
-		q.cancel()
-		if q.flushed {
-			c.mu.Unlock()
-			return
-		}
-	}
 	c.wmu.Lock()
-	c.mu.Unlock()
 	r.Tag = tag
 	plan9.WriteFcall(c.w, r)
 	c.wmu.Unlock()
@@ -145,6 +137,29 @@ func (c *conn) respond(tag uint16, r *plan9.Fcall) {
 
 func (c *conn) error(tag uint16, err error) {
 	c.respond(tag, &plan9.Fcall{Type: plan9.Rerror, Ename: err.Error()})
+}
+
+// reply sends r as the answer to the read or write q, unless q was flushed:
+// then its tag may already name a new request.
+func (c *conn) reply(q *request, r *plan9.Fcall) {
+	c.mu.Lock()
+	q.cancel()
+	if q.flushed {
+		c.mu.Unlock()
+		return
+	}
+	if c.reqs[q.tag] == q {
+		delete(c.reqs, q.tag)
+	}
+	c.wmu.Lock()
+	c.mu.Unlock()
+	r.Tag = q.tag
+	plan9.WriteFcall(c.w, r)
+	c.wmu.Unlock()
+}
+
+func rerror(err error) *plan9.Fcall {
+	return &plan9.Fcall{Type: plan9.Rerror, Ename: err.Error()}
 }
 
 func (c *conn) fid(n uint32) (*fid, error) {
@@ -185,6 +200,7 @@ func (c *conn) handle(ctx context.Context, t *plan9.Fcall) {
 		if q := c.reqs[t.Oldtag]; q != nil {
 			q.flushed = true
 			q.cancel()
+			delete(c.reqs, t.Oldtag)
 		}
 		c.mu.Unlock()
 		c.respond(t.Tag, &plan9.Fcall{Type: plan9.Rflush})
@@ -201,16 +217,17 @@ func (c *conn) handle(ctx context.Context, t *plan9.Fcall) {
 			return
 		}
 		rctx, cancel := context.WithCancel(ctx)
+		q := &request{tag: t.Tag, cancel: cancel}
 		c.mu.Lock()
-		c.reqs[t.Tag] = &request{cancel: cancel}
+		c.reqs[t.Tag] = q
 		c.mu.Unlock()
 		c.wg.Add(1)
 		go func() {
 			defer c.wg.Done()
 			if t.Type == plan9.Tread {
-				c.read(rctx, f, t)
+				c.read(rctx, q, f, t)
 			} else {
-				c.write(rctx, f, t)
+				c.write(rctx, q, f, t)
 			}
 		}()
 	case plan9.Tclunk, plan9.Tremove:
@@ -337,9 +354,9 @@ func (c *conn) open(t *plan9.Fcall) {
 	c.respond(t.Tag, &plan9.Fcall{Type: plan9.Ropen, Qid: n.Stat().Qid, Iounit: c.msize - plan9.IOHDRSZ})
 }
 
-func (c *conn) read(ctx context.Context, f *fid, t *plan9.Fcall) {
+func (c *conn) read(ctx context.Context, q *request, f *fid, t *plan9.Fcall) {
 	if !f.open {
-		c.error(t.Tag, errNotOpen)
+		c.reply(q, rerror(errNotOpen))
 		return
 	}
 	count := min(t.Count, c.msize-plan9.IOHDRSZ)
@@ -350,7 +367,7 @@ func (c *conn) read(ctx context.Context, f *fid, t *plan9.Fcall) {
 			f.dirOff, f.dirIdx = 0, 0
 		} else if int64(t.Offset) != f.dirOff {
 			c.mu.Unlock()
-			c.error(t.Tag, errDirOff)
+			c.reply(q, rerror(errDirOff))
 			return
 		}
 		var data []byte
@@ -360,29 +377,29 @@ func (c *conn) read(ctx context.Context, f *fid, t *plan9.Fcall) {
 		}
 		f.dirOff += int64(len(data))
 		c.mu.Unlock()
-		c.respond(t.Tag, &plan9.Fcall{Type: plan9.Rread, Data: data})
+		c.reply(q, &plan9.Fcall{Type: plan9.Rread, Data: data})
 		return
 	}
 	p := make([]byte, count)
 	n, err := f.handle.Read(ctx, p, int64(t.Offset))
 	if err != nil && !errors.Is(err, io.EOF) {
-		c.error(t.Tag, err)
+		c.reply(q, rerror(err))
 		return
 	}
-	c.respond(t.Tag, &plan9.Fcall{Type: plan9.Rread, Data: p[:n]})
+	c.reply(q, &plan9.Fcall{Type: plan9.Rread, Data: p[:n]})
 }
 
-func (c *conn) write(ctx context.Context, f *fid, t *plan9.Fcall) {
+func (c *conn) write(ctx context.Context, q *request, f *fid, t *plan9.Fcall) {
 	if !f.open || f.handle == nil {
-		c.error(t.Tag, errNotOpen)
+		c.reply(q, rerror(errNotOpen))
 		return
 	}
 	n, err := f.handle.Write(ctx, t.Data, int64(t.Offset))
 	if err != nil {
-		c.error(t.Tag, err)
+		c.reply(q, rerror(err))
 		return
 	}
-	c.respond(t.Tag, &plan9.Fcall{Type: plan9.Rwrite, Count: uint32(n)})
+	c.reply(q, &plan9.Fcall{Type: plan9.Rwrite, Count: uint32(n)})
 }
 
 // wstat: only a stat that changes nothing (sync) or sets the length of a

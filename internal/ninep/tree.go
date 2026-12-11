@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"9fans.net/go/plan9"
+	"github.com/fhs/9fans-go/plan9"
 )
 
 // ErrNotFound: Lookup found no child of that name.
