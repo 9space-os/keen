@@ -3,13 +3,13 @@ package repl
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"math/rand/v2"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/mochow13/keen-code/internal/agentcore"
+	"github.com/mochow13/keen-code/internal/app"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
@@ -213,7 +213,7 @@ func (m *replModel) handleMCPStartupStatus(msg mcpStartupStatusMsg) {
 
 	var failed []keenmcp.ServerStatus
 	for _, status := range msg.Statuses {
-		if isMCPFailureState(status.State) {
+		if app.IsMCPFailureState(status.State) {
 			failed = append(failed, status)
 		}
 	}
@@ -266,65 +266,19 @@ func wrapTextWithStyle(text string, style lipgloss.Style, width int) string {
 	return lipgloss.NewStyle().Width(width).Render(style.Render(text))
 }
 
-func isMCPFailureState(state keenmcp.ServerState) bool {
-	return state == keenmcp.StateDisconnected || state == keenmcp.StateAuthRequired || state == keenmcp.StateAuthFailed
-}
-
 func (m *replModel) syncMCPSkills(statuses []keenmcp.ServerStatus) {
-	configured := map[string]bool{}
-	reloadSkills := false
-	for _, status := range statuses {
-		configured[status.Name] = true
-		if status.State == keenmcp.StateConnected {
-			if m.refreshMCPSkill(status.Name, status.Description) {
-				reloadSkills = true
-			}
-			continue
-		}
-		if isMCPFailureState(status.State) {
-			_ = m.agentCore.SetSkillStatus(mcpskills.SkillName(status.Name), agentcore.SkillStatusDisabled)
-			reloadSkills = true
-		}
+	var rt keenmcp.Runtime
+	if m.ctx != nil {
+		rt = m.ctx.mcp
 	}
-	if m.removeUnconfiguredMCPSkillStatuses(configured) {
-		reloadSkills = true
-	}
-	if reloadSkills {
-		m.agentCore.ReloadSkills()
-	}
-}
-
-func (m *replModel) removeUnconfiguredMCPSkillStatuses(configured map[string]bool) bool {
-	changed := false
-	for name := range m.agentCore.GetSkillsConfig().IsEnabled {
-		if !mcpskills.IsSkillName(name) {
-			continue
-		}
-		server := mcpskills.ServerName(name)
-		if configured[server] {
-			continue
-		}
-		_ = m.agentCore.RemoveSkillStatus(name)
-		_ = mcpskills.Remove(server)
-		changed = true
-	}
-	return changed
+	app.SyncMCPSkills(m.agentCore, rt, statuses)
 }
 
 func (m *replModel) refreshMCPSkill(server, description string) bool {
-	if m.ctx == nil || m.ctx.mcp == nil {
+	if m.ctx == nil {
 		return false
 	}
-	tools, err := m.ctx.mcp.ListTools(context.Background(), server)
-	if err != nil {
-		slog.Default().Debug("mcpskills list tools failed", "server", server, "error", err)
-		return false
-	}
-	if err := mcpskills.Generate(server, description, tools); err != nil {
-		slog.Default().Debug("mcpskills generate failed", "server", server, "error", err)
-		return false
-	}
-	return true
+	return app.RefreshMCPSkill(m.ctx.mcp, server, description)
 }
 
 func (m *replModel) handleMCPConnectDone(msg mcpConnectDoneMsg) {

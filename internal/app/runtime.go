@@ -1,10 +1,13 @@
 package app
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 
 	keenauth "github.com/mochow13/keen-code/internal/auth"
 	"github.com/mochow13/keen-code/internal/config"
+	keenmcp "github.com/mochow13/keen-code/internal/mcp"
 	"github.com/mochow13/keen-code/internal/providers"
 )
 
@@ -64,4 +67,26 @@ func LoadRuntime(configPath string) (*providers.Registry, *config.Loader, *confi
 	}
 	needsSetup := resolvedCfg.AuthMode == config.AuthModeOAuth && !keenauth.NewOAuthManager(nil).HasCredential(globalCfg.ActiveProvider)
 	return registry, loader, globalCfg, resolvedCfg, needsSetup, nil
+}
+
+// StartMCP makes the MCP servers' runtime by newManager and starts it; the
+// function it returns closes it. Moved here from the REPL's command so that
+// keenfs starts MCP the same way.
+func StartMCP(ctx context.Context, newManager func(...keenmcp.Option) (keenmcp.Runtime, error), opts ...keenmcp.Option) (keenmcp.Runtime, func(), error) {
+	manager, err := newManager(opts...)
+	if err != nil {
+		return nil, func() {}, err
+	}
+	if err := manager.Start(ctx); err != nil {
+		if closeErr := manager.Close(); closeErr != nil {
+			slog.Warn("MCP shutdown failed after startup error", "error", closeErr)
+		}
+		return nil, func() {}, err
+	}
+	slog.Debug("MCP manager started")
+	return manager, func() {
+		if err := manager.Close(); err != nil {
+			slog.Warn("MCP shutdown failed", "error", err)
+		}
+	}, nil
 }

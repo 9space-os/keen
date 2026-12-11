@@ -3,7 +3,8 @@
 // Run from acme (Keen in a tag): a new session in the window's directory, or
 // with -n N the session N. Text typed after the output is the prompt; a
 // newline typed at its end sends it, as in win, and so does Send (for text
-// with newlines of its own, pasted). The tag's Stop ends the turn, Allow, Session and Deny answer the
+// with newlines of its own, pasted). While the agent asks a question (?),
+// what is sent answers it: the number of an option, other words, or cancel. The tag's Stop ends the turn, Allow, Session and Deny answer the
 // agent's question, Clear starts the conversation anew, Mode build|plan|yolo
 // sets the mode; Del closes the session. File names in the output are
 // plumbed as anywhere in acme.
@@ -244,6 +245,10 @@ func (k *keen) execute(cmd string) bool {
 	case "Stop":
 		err = ctl(k.id, "stop")
 	case "Allow", "Session", "Deny":
+		if state(k.id) == "question" {
+			err = errors.New("the agent asks: type the number of an answer, or your own, and Enter")
+			break
+		}
 		err = write(k.id, "ask", strings.ToLower(f[0]))
 	case "Clear":
 		err = ctl(k.id, "clear")
@@ -296,5 +301,21 @@ func (k *keen) send() error {
 	if _, err := k.w.Write("data", nil); err != nil {
 		return err
 	}
+	// while a question is pending, what is typed answers it
+	if st := state(k.id); st == "question" || st == "asking" {
+		return write(k.id, "ask", text)
+	}
 	return write(k.id, "prompt", text)
+}
+
+// state is the session's state of its ctl file: idle, busy, asking (a
+// tool's request for permission) or question (the agent's question).
+func state(id int) string {
+	st, _ := readFile(id, "ctl")
+	for _, l := range strings.Split(st, "\n") {
+		if s, ok := strings.CutPrefix(l, "state "); ok {
+			return s
+		}
+	}
+	return ""
 }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"strings"
 
@@ -108,22 +107,7 @@ func NewRootCommand(version string, optionFns ...RootOption) *cobra.Command {
 }
 
 func startMCPRuntime(ctx context.Context, opts ...keenmcp.Option) (keenmcp.Runtime, func(), error) {
-	manager, err := newMCPManager(opts...)
-	if err != nil {
-		return nil, func() {}, err
-	}
-	if err := manager.Start(ctx); err != nil {
-		if closeErr := manager.Close(); closeErr != nil {
-			slog.Warn("MCP shutdown failed after startup error", "error", closeErr)
-		}
-		return nil, func() {}, err
-	}
-	slog.Debug("MCP manager started")
-	return manager, func() {
-		if err := manager.Close(); err != nil {
-			slog.Warn("MCP shutdown failed", "error", err)
-		}
-	}, nil
+	return app.StartMCP(ctx, newMCPManager, opts...)
 }
 
 func newRunCommand() *cobra.Command {

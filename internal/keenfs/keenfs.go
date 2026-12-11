@@ -3,7 +3,8 @@
 // reads and writes files, here or over the network.
 //
 //	/mnt/keen/
-//		ctl	read: the provider, model and default directory
+//		ctl	read: the default directory, provider, model, and the
+//			MCP servers: "mcp name state tools N [error ...]"
 //		new	open: a new session N; read: N
 //		N/
 //			prompt	write: a message (one per open), which starts a turn
@@ -11,12 +12,16 @@
 //				waits while a turn runs and gives EOF when it is over
 //			events	read: the same as lines "kind text" (text with \ and
 //				newline as \\ and \n): user, text, think, tool, end,
-//				diff, ask, answer, retry, compact, clear, error, done;
+//				diff, ask, question, answer, retry, compact, clear,
+//				error, done;
 //				at its end the read waits for more until the session
 //				is closed
-//			ask	read: the question pending; write: allow, session or deny
+//			ask	read: the question pending; write: to a tool's request
+//				allow, session or deny; to the agent's question
+//				(ask_user) the number of an option, other words or
+//				cancel
 //			ctl	read: dir, provider, model, mode, state (idle, busy,
-//				asking), session, tokens; write: stop, mode
+//				asking, question), session, tokens; write: stop, mode
 //				build|plan|yolo, clear, close, cd dir (before the
 //				first turn: the session works in dir)
 package keenfs
@@ -97,11 +102,23 @@ func (f *FS) list() []ninep.Node {
 }
 
 func (f *FS) status() string {
+	var b strings.Builder
 	r := f.cfg.Resolved
 	if r == nil || r.Provider == "" {
-		return fmt.Sprintf("dir %s\nprovider none\n", f.cfg.Dir)
+		fmt.Fprintf(&b, "dir %s\nprovider none\n", f.cfg.Dir)
+	} else {
+		fmt.Fprintf(&b, "dir %s\nprovider %s\nmodel %s\n", f.cfg.Dir, r.Provider, r.Model)
 	}
-	return fmt.Sprintf("dir %s\nprovider %s\nmodel %s\n", f.cfg.Dir, r.Provider, r.Model)
+	if f.cfg.MCP != nil {
+		for _, st := range f.cfg.MCP.Servers() {
+			fmt.Fprintf(&b, "mcp %s %s tools %d", st.Name, st.State, st.ToolCount)
+			if st.LastError != "" {
+				fmt.Fprintf(&b, " error %s", strings.ReplaceAll(st.LastError, "\n", " "))
+			}
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
 }
 
 // NewSession makes session N, working in dir.

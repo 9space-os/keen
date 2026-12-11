@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/mochow13/keen-code/internal/agentcore"
 	"github.com/mochow13/keen-code/internal/app"
@@ -35,7 +37,8 @@ type Session struct {
 	turns   int                // started so far
 	cancel  context.CancelFunc // of the running turn
 	mode    agentcore.Mode
-	ask     *replpermissions.Request
+	ask     *replpermissions.Request // a tool's question for permission
+	quest   *userQuestions           // the agent's questions (ask_user)
 	usage   *agentcore.TokenUsage
 	closed  bool
 }
@@ -68,7 +71,15 @@ func newSession(id int, dir string, cfg Config) (*Session, error) {
 			}
 		}
 	}()
-	s.core.SetupTools(life, s.perms, s, nil, cfg.MCP, false, usageCh)
+	s.core.SetupTools(life, s.perms, s, s, cfg.MCP, false, usageCh)
+	if cfg.MCP != nil {
+		// the servers' tools as skills, as the REPL makes them once the
+		// servers have answered (keenfs started them: usually they have)
+		ctx, cancel := context.WithTimeout(life, 30*time.Second)
+		_ = cfg.MCP.WaitInitialScan(ctx)
+		cancel()
+		app.SyncMCPSkills(s.core, cfg.MCP, cfg.MCP.Servers())
+	}
 	if s.sessions, err = app.NewSession(s.core, dir); err != nil {
 		s.sessions = app.NewSessionWithoutStore(s.core)
 	}
@@ -147,7 +158,7 @@ func (s *Session) run(ctx context.Context, text string) {
 		s.emit(s.nl()+"! "+err.Error()+"\n", "error", err.Error())
 	}
 	s.mu.Lock()
-	s.busy, s.cancel, s.ask = false, nil, nil
+	s.busy, s.cancel, s.ask, s.quest = false, nil, nil, nil
 	s.notify()
 	s.mu.Unlock()
 }
@@ -291,7 +302,7 @@ func (s *Session) permissions() {
 }
 
 func question(r *replpermissions.Request) string {
-	what := r.Path
+	what := strings.Join(strings.Fields(r.Path), " ") // a call's arguments may be JSON on lines
 	if r.ResolvedPath != "" && r.ResolvedPath != r.Path {
 		what += " (" + r.ResolvedPath + ")"
 	}
@@ -301,9 +312,83 @@ func question(r *replpermissions.Request) string {
 	return fmt.Sprintf("%s wants %s; echo allow, session (for this tool from now on) or deny >ask", r.ToolName, what)
 }
 
-// Answer answers the question pending in ask.
-func (s *Session) Answer(word string) error {
-	word = strings.ToLower(strings.TrimSpace(word))
+// userQuestions are the agent's questions of one ask_user call, answered
+// one after the other.
+type userQuestions struct {
+	req     agentcore.AskUserRequest
+	answers []string
+	done    chan agentcore.AskUserResult // gets the result once
+}
+
+func (q *userQuestions) text() string {
+	n := len(q.answers)
+	c := q.req.Questions[n]
+	var b strings.Builder
+	b.WriteString(c.Question)
+	if len(q.req.Questions) > 1 {
+		fmt.Fprintf(&b, " (%d/%d)", n+1, len(q.req.Questions))
+	}
+	b.WriteString("\n")
+	for i, o := range c.Options {
+		fmt.Fprintf(&b, "\t%d. %s", i+1, o)
+		if i == 0 {
+			b.WriteString(" (recommended)")
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("\tanswer with a number, your own words, or cancel >ask\n")
+	return b.String()
+}
+
+// RequestUser (agentcore.AskUserRequester): the agent's questions, in the
+// streams; the answers come by the ask file.
+func (s *Session) RequestUser(ctx context.Context, req agentcore.AskUserRequest) (agentcore.AskUserResult, error) {
+	if len(req.Questions) == 0 {
+		return agentcore.AskUserResult{}, errors.New("no questions")
+	}
+	q := &userQuestions{req: req, done: make(chan agentcore.AskUserResult, 1)}
+	s.mu.Lock()
+	if s.quest != nil || s.ask != nil {
+		s.mu.Unlock()
+		return agentcore.AskUserResult{}, errors.New("a question is pending already")
+	}
+	s.quest = q
+	s.notify()
+	s.mu.Unlock()
+	s.showQuestion(q)
+	defer func() {
+		s.mu.Lock()
+		if s.quest == q {
+			s.quest = nil
+			s.notify()
+		}
+		s.mu.Unlock()
+	}()
+	select {
+	case r := <-q.done:
+		return r, nil
+	case <-ctx.Done():
+		return agentcore.AskUserResult{}, ctx.Err()
+	}
+}
+
+func (s *Session) showQuestion(q *userQuestions) {
+	t := q.text()
+	s.emit(s.nl()+"? "+t, "question", strings.TrimSuffix(t, "\n"))
+}
+
+// Answer answers what is pending in ask: the agent's question (the number
+// of an option, other words, or cancel) or a tool's request for permission
+// (allow, session or deny).
+func (s *Session) Answer(text string) error {
+	text = strings.TrimSpace(text)
+	s.mu.Lock()
+	q := s.quest
+	s.mu.Unlock()
+	if q != nil {
+		return s.answerQuestion(q, text)
+	}
+	word := strings.ToLower(text)
 	var c replpermissions.Choice
 	switch word {
 	case "allow", "yes", "y":
@@ -327,14 +412,59 @@ func (s *Session) Answer(word string) error {
 	return nil
 }
 
-// Question is the pending question, or "".
+func (s *Session) answerQuestion(q *userQuestions, text string) error {
+	if text == "" {
+		return errors.New("empty answer")
+	}
+	s.mu.Lock()
+	if s.quest != q {
+		s.mu.Unlock()
+		return errors.New("no question pending")
+	}
+	if strings.EqualFold(text, "cancel") {
+		s.quest = nil
+		s.notify()
+		s.mu.Unlock()
+		s.emit("\t\tcancelled\n", "answer", "cancel")
+		q.done <- agentcore.AskUserResult{Answers: q.answers, Cancelled: true}
+		return nil
+	}
+	opts := q.req.Questions[len(q.answers)].Options
+	answer := text
+	if n, err := strconv.Atoi(text); err == nil {
+		if n < 1 || n > len(opts) {
+			s.mu.Unlock()
+			return fmt.Errorf("no option %d", n)
+		}
+		answer = opts[n-1]
+	}
+	q.answers = append(q.answers, answer)
+	more := len(q.answers) < len(q.req.Questions)
+	if !more {
+		s.quest = nil
+	}
+	s.notify()
+	s.mu.Unlock()
+	s.emit("\t\t"+answer+"\n", "answer", answer)
+	if more {
+		s.showQuestion(q)
+	} else {
+		q.done <- agentcore.AskUserResult{Answers: q.answers}
+	}
+	return nil
+}
+
+// Question is what is pending in ask, or "".
 func (s *Session) Question() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ask == nil {
-		return ""
+	switch {
+	case s.quest != nil:
+		return s.quest.text()
+	case s.ask != nil:
+		return question(s.ask) + "\n"
 	}
-	return question(s.ask) + "\n"
+	return ""
 }
 
 // Ctl runs a command of the session's ctl file.
@@ -390,7 +520,9 @@ func (s *Session) Status() string {
 	defer s.mu.Unlock()
 	cfg := s.core.Config()
 	state := "idle"
-	if s.ask != nil {
+	if s.quest != nil {
+		state = "question"
+	} else if s.ask != nil {
 		state = "asking"
 	} else if s.busy {
 		state = "busy"
