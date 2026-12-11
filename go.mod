@@ -5,7 +5,6 @@ go 1.26.0
 toolchain go1.26.11
 
 require (
-	github.com/fhs/9fans-go v0.0.0-fhs.20200606
 	charm.land/bubbles/v2 v2.1.0
 	charm.land/bubbletea/v2 v2.0.2
 	charm.land/lipgloss/v2 v2.0.2
@@ -23,9 +22,9 @@ require (
 	github.com/charmbracelet/x/ansi v0.11.6
 	github.com/clipperhouse/displaywidth v0.11.0
 	github.com/clipperhouse/uax29/v2 v2.7.0
+	github.com/fhs/9fans-go v0.0.0-fhs.20200606
 	github.com/firebase/genkit/go v1.14.0
 	github.com/go-git/go-git/v5 v5.19.2
-	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/modelcontextprotocol/go-sdk v1.6.0
 	github.com/openai/openai-go/v3 v3.50.0
 	github.com/spf13/cobra v1.10.2

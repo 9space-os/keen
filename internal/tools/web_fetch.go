@@ -13,8 +13,8 @@ import (
 	"time"
 
 	htmltomarkdown "github.com/JohannesKaufmann/html-to-markdown/v2"
-	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/mochow13/keen-code/internal/filesystem"
+	"github.com/mochow13/keen-code/internal/lru"
 )
 
 const (
@@ -32,7 +32,7 @@ type WebFetchTool struct {
 }
 
 func NewWebFetchTool() *WebFetchTool {
-	cache, _ := lru.New[string, webFetchCacheEntry](webFetchCacheLRUCapacity)
+	cache := lru.New[string, webFetchCacheEntry](webFetchCacheLRUCapacity)
 	return &WebFetchTool{cache: cache}
 }
 

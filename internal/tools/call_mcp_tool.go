@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/mochow13/keen-code/internal/filesystem"
+	"github.com/mochow13/keen-code/internal/lru"
 	keenmcp "github.com/mochow13/keen-code/internal/mcp"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -34,7 +34,7 @@ type CallMCPTool struct {
 }
 
 func NewCallMCPTool(manager keenmcp.Runtime, permissionRequester PermissionRequester) *CallMCPTool {
-	cache, _ := lru.New[string, mcpCacheEntry](mcpCacheLRUCapacity)
+	cache := lru.New[string, mcpCacheEntry](mcpCacheLRUCapacity)
 	return &CallMCPTool{
 		manager:             manager,
 		permissionRequester: permissionRequester,
