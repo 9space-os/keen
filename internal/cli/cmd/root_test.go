@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mochow13/keen-code/internal/app"
 	"github.com/mochow13/keen-code/internal/config"
 	keenmcp "github.com/mochow13/keen-code/internal/mcp"
 	"github.com/spf13/cobra"
@@ -343,12 +344,12 @@ func TestApplyRunOverridesUsesModelContextWindow(t *testing.T) {
 func TestLoadRootRuntimeWithoutConfigNeedsSetup(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
-	registry, loader, globalCfg, resolvedCfg, needsSetup, err := loadRootRuntime("")
+	registry, loader, globalCfg, resolvedCfg, needsSetup, err := app.LoadRuntime("")
 	if err != nil {
-		t.Fatalf("loadRootRuntime() error = %v", err)
+		t.Fatalf("app.LoadRuntime() error = %v", err)
 	}
 	if registry == nil || loader == nil || globalCfg == nil || resolvedCfg == nil {
-		t.Fatal("loadRootRuntime() returned a nil runtime component")
+		t.Fatal("app.LoadRuntime() returned a nil runtime component")
 	}
 	if !needsSetup {
 		t.Fatal("needsSetup = false, want true")
@@ -374,9 +375,9 @@ func TestLoadRootRuntimeResolvesConfiguredProvider(t *testing.T) {
 		}
 	}`)
 
-	_, _, globalCfg, resolvedCfg, needsSetup, err := loadRootRuntime("")
+	_, _, globalCfg, resolvedCfg, needsSetup, err := app.LoadRuntime("")
 	if err != nil {
-		t.Fatalf("loadRootRuntime() error = %v", err)
+		t.Fatalf("app.LoadRuntime() error = %v", err)
 	}
 	if needsSetup {
 		t.Fatal("needsSetup = true, want false")
@@ -423,9 +424,9 @@ func TestLoadRootRuntimeConfigErrors(t *testing.T) {
 			t.Setenv("HOME", home)
 			writeRootConfig(t, home, tt.content)
 
-			_, _, _, _, _, err := loadRootRuntime("")
+			_, _, _, _, _, err := app.LoadRuntime("")
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("loadRootRuntime() error = %v, want containing %q", err, tt.want)
+				t.Fatalf("app.LoadRuntime() error = %v, want containing %q", err, tt.want)
 			}
 		})
 	}
@@ -497,7 +498,7 @@ func TestLoadRootRuntimeRestoresRouterStandardModel(t *testing.T) {
 	if err := config.NewLoader().Save(cfg); err != nil {
 		t.Fatal(err)
 	}
-	_, _, loaded, resolved, needsSetup, err := loadRootRuntime("")
+	_, _, loaded, resolved, needsSetup, err := app.LoadRuntime("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -578,7 +579,7 @@ func TestLoadRootRuntimeCustomConfig(t *testing.T) {
 	if err := config.NewLoaderWithPath(path).Save(cfg); err != nil {
 		t.Fatal(err)
 	}
-	_, loader, loaded, resolved, needsSetup, err := loadRootRuntime(path)
+	_, loader, loaded, resolved, needsSetup, err := app.LoadRuntime(path)
 	if err != nil {
 		t.Fatal(err)
 	}

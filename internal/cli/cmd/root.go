@@ -9,12 +9,12 @@ import (
 	"os"
 	"strings"
 
+	"github.com/mochow13/keen-code/internal/app"
 	keenauth "github.com/mochow13/keen-code/internal/auth"
 	"github.com/mochow13/keen-code/internal/cli/repl"
 	"github.com/mochow13/keen-code/internal/config"
 	"github.com/mochow13/keen-code/internal/llm"
 	keenmcp "github.com/mochow13/keen-code/internal/mcp"
-	"github.com/mochow13/keen-code/internal/providers"
 	"github.com/mochow13/keen-code/internal/session"
 	"github.com/spf13/cobra"
 )
@@ -50,7 +50,7 @@ func NewRootCommand(version string, optionFns ...RootOption) *cobra.Command {
 		Short: "Keen - A coding agent CLI",
 		Long:  `Keen is a terminal-based coding agent that provides AI-assisted code editing.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			registry, loader, globalCfg, resolvedCfg, needsSetup, err := loadRootRuntime(configPath)
+			registry, loader, globalCfg, resolvedCfg, needsSetup, err := app.LoadRuntime(configPath)
 			if err != nil {
 				return err
 			}
@@ -146,7 +146,7 @@ func newRunCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, _, globalCfg, resolvedCfg, _, err := loadRootRuntime(configPath)
+			_, _, globalCfg, resolvedCfg, _, err := app.LoadRuntime(configPath)
 			if err != nil {
 				return err
 			}
@@ -225,60 +225,6 @@ type runExitError struct {
 func (e *runExitError) Error() string { return e.err.Error() }
 
 func (e *runExitError) ExitCode() int { return e.exitCode }
-
-func loadRootRuntime(configPath string) (*providers.Registry, *config.Loader, *config.GlobalConfig, *config.ResolvedConfig, bool, error) {
-	registry, err := providers.Load()
-	if err != nil {
-		return nil, nil, nil, nil, false, fmt.Errorf("failed to load provider registry: %w", err)
-	}
-	loader := config.NewLoaderWithPath(configPath)
-	globalCfg, err := loader.Load()
-	if err != nil {
-		return nil, nil, nil, nil, false, fmt.Errorf("failed to load config: %w", err)
-	}
-
-	if globalCfg.Router != nil && globalCfg.Router.Enabled && globalCfg.Router.Configured() {
-		model := globalCfg.Router.Standard
-		resolved, err := config.ResolveProvider(globalCfg, model.Provider, model.Model, model.ThinkingEffort)
-		if err != nil {
-			return nil, nil, nil, nil, false, err
-		}
-		return registry, loader, globalCfg, resolved, false, nil
-	}
-	if globalCfg.ActiveProvider == "" {
-		return registry, loader, globalCfg, &config.ResolvedConfig{}, true, nil
-	}
-
-	_, ok := registry.GetProvider(globalCfg.ActiveProvider)
-	if !ok {
-		return nil, nil, nil, nil, false, fmt.Errorf("configured provider %q not found in registry", globalCfg.ActiveProvider)
-	}
-	providerCfg, ok := globalCfg.GetProviderConfig(globalCfg.ActiveProvider)
-	if !ok {
-		return nil, nil, nil, nil, false, fmt.Errorf("failed to get provider config for %q", globalCfg.ActiveProvider)
-	}
-	apiKey, err := config.ResolveProviderAPIKey(globalCfg.ActiveProvider, providerCfg)
-	if err != nil {
-		return nil, nil, nil, nil, false, err
-	}
-	activeModel := globalCfg.ActiveModel
-	if activeModel == "" && len(providerCfg.Models) > 0 {
-		activeModel = providerCfg.Models[0]
-	}
-	resolvedCfg := &config.ResolvedConfig{
-		Provider:       globalCfg.ActiveProvider,
-		Model:          activeModel,
-		APIKey:         apiKey,
-		APIKeyHelper:   providerCfg.APIKeyHelper,
-		ThinkingEffort: globalCfg.ThinkingEffort,
-		BaseURL:        providerCfg.BaseURL,
-		AuthMode:       config.AuthModeForProvider(globalCfg.ActiveProvider),
-		Headers:        providerCfg.Headers,
-		ContextWindow:  providerCfg.ContextWindowFor(activeModel),
-	}
-	needsSetup := resolvedCfg.AuthMode == config.AuthModeOAuth && !keenauth.NewOAuthManager(nil).HasCredential(globalCfg.ActiveProvider)
-	return registry, loader, globalCfg, resolvedCfg, needsSetup, nil
-}
 
 func applyRunOverrides(globalCfg *config.GlobalConfig, resolvedCfg *config.ResolvedConfig, providerID string, modelID string) error {
 	if providerID != "" {
