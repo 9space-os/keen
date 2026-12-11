@@ -6,9 +6,9 @@ import (
 	"sort"
 )
 
+// BashToolName, the shell tool's, is the platform's: shell_bash.go, shell_plan9.go.
 const (
 	AskUserToolName   = "ask_user"
-	BashToolName      = "bash"
 	CallMCPToolName   = "call_mcp_tool"
 	DelegateToolName  = "delegate_task"
 	EditFileToolName  = "edit_file"

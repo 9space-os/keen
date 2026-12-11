@@ -30,20 +30,7 @@ func NewGuard(workingDir string, gitignore *GitAwareness) *Guard {
 	}
 }
 
-func defaultBlockedPaths() []string {
-	return []string{
-		"/etc",
-		"/usr",
-		"/bin",
-		"/sbin",
-		"/lib",
-		"/lib64",
-		"/proc",
-		"/sys",
-		"/dev",
-		"/root",
-	}
-}
+// defaultBlockedPaths and isDeviceName are the platform's: guard_paths_*.go.
 
 func (g *Guard) CheckPath(path string, operation string) Permission {
 	if g.IsBlocked(path) {
@@ -83,6 +70,9 @@ func (g *Guard) CheckPath(path string, operation string) Permission {
 }
 
 func (g *Guard) IsBlocked(path string) bool {
+	if isDeviceName(path) {
+		return true
+	}
 	resolved, err := g.ResolvePath(path)
 	if err != nil {
 		return true

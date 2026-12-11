@@ -11,3 +11,6 @@ _docs/
 mkdocs.yml
 .cache/
 *_ANALYSIS.md
+go.work
+go.work.sum
+out/

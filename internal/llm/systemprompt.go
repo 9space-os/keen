@@ -99,6 +99,7 @@ func StripModeSuffix(content string) string {
 func Build(workingDir, skillsCatalog, subagentsCatalog string) string {
 	var sb strings.Builder
 	sb.WriteString(sharedPrompt)
+	sb.WriteString(platformPrompt)
 	sb.WriteString(fmt.Sprintf("\n\nWorking directory: %s", workingDir))
 
 	instructions := projectInstructions(workingDir)
