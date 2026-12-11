@@ -217,3 +217,20 @@ func TestHandleContextCommand_UnknownWindowOmitsFreeRow(t *testing.T) {
 		t.Errorf("expected no Free row with unknown window, got:\n%s", out)
 	}
 }
+
+func TestComputeContextStatus_UsesConfiguredContextWindow(t *testing.T) {
+	m := newTestModel()
+	m.ctx.cfg.Provider = "openai-compatible"
+	m.ctx.cfg.Model = "local-gguf"
+	m.ctx.cfg.ContextWindow = 32768
+	m.agentCore = newAgentCore(nil, "")
+	m.agentCore.SetLastUsage(&agentcore.TokenUsage{InputTokens: 16384})
+
+	status := m.computeContextStatus()
+	if !status.KnownWindow || status.ContextWindow != 32768 {
+		t.Fatalf("expected configured window 32768, got %+v", status)
+	}
+	if status.Percent != 50 {
+		t.Fatalf("expected 50%% usage, got %v", status.Percent)
+	}
+}

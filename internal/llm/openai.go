@@ -65,6 +65,7 @@ type OpenAICompatibleClient struct {
 	streamImpl              streamFactory
 	pendingState            []openai.ChatCompletionMessageParamUnion
 	contextWindowTokenCount int
+	contextWindowProbe      *llamaCppProbe
 	headers                 map[string]string
 }
 
@@ -100,6 +101,9 @@ func NewOpenAICompatibleClient(cfg *providerconfig.ClientConfig) (*OpenAICompati
 		client:                  client,
 		contextWindowTokenCount: cfg.ContextWindowTokens,
 		headers:                 cfg.Headers,
+	}
+	if cfg.DetectContextWindow {
+		c.contextWindowProbe = newLlamaCppProbe(baseURL, cfg.APIKey, cfg.Headers)
 	}
 	c.streamImpl = func(ctx context.Context, params openai.ChatCompletionNewParams, opts ...option.RequestOption) chatStream {
 		return &sdkChatStream{stream: c.client.Chat.Completions.NewStreaming(ctx, params, opts...)}
@@ -509,6 +513,12 @@ func (c *OpenAICompatibleClient) StreamChat(
 ) (<-chan core.StreamEvent, error) {
 	eventCh := make(chan core.StreamEvent)
 	streamOpts := streamOptions(opts)
+
+	if c.contextWindowProbe != nil {
+		if window, ok := c.contextWindowProbe.contextWindow(ctx); ok {
+			c.contextWindowTokenCount = window
+		}
+	}
 
 	go func() {
 		defer close(eventCh)

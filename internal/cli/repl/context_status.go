@@ -1,13 +1,15 @@
 package repl
 
 import (
-	"github.com/mochow13/keen-code/internal/agentcore"
 	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
+	"github.com/mochow13/keen-code/internal/agentcore"
 	repltheme "github.com/mochow13/keen-code/internal/cli/repl/theme"
+	"github.com/mochow13/keen-code/internal/config"
+	"github.com/mochow13/keen-code/internal/llm"
 )
 
 const (
@@ -64,7 +66,10 @@ func (m replModel) computeContextStatus() contextStatus {
 
 	var contextWindow int
 	var knownWindow bool
-	if m.ctx != nil && m.ctx.registry != nil && providerID != "" && modelID != "" {
+	if m.ctx != nil && m.ctx.cfg != nil {
+		contextWindow, knownWindow = configuredContextWindow(m.ctx.cfg)
+	}
+	if !knownWindow && m.ctx != nil && m.ctx.registry != nil && providerID != "" && modelID != "" {
 		contextWindow, knownWindow = m.ctx.registry.GetModelContextWindow(providerID, modelID)
 	}
 
@@ -89,6 +94,18 @@ func (m replModel) computeContextStatus() contextStatus {
 		status.Percent = usagePercent(currentTokens, contextWindow)
 	}
 	return status
+}
+
+// configuredContextWindow returns the context window from the config, or the
+// one detected from a llama.cpp server for OpenAI-compatible providers.
+func configuredContextWindow(cfg *config.ResolvedConfig) (int, bool) {
+	if cfg.ContextWindow > 0 {
+		return cfg.ContextWindow, true
+	}
+	if cfg.Provider == config.ProviderOpenAICompatible {
+		return llm.DetectedContextWindow(cfg.BaseURL)
+	}
+	return 0, false
 }
 
 func (m *replModel) refreshContextStatus() {

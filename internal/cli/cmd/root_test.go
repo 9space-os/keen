@@ -323,6 +323,23 @@ func TestApplyRunOverridesChangesOnlyModel(t *testing.T) {
 	}
 }
 
+func TestApplyRunOverridesUsesModelContextWindow(t *testing.T) {
+	global := &config.GlobalConfig{Providers: map[string]config.ProviderConfig{
+		config.ProviderOpenAICompatible: {
+			APIKey:              "key",
+			Models:              []string{"qwen", "inkling"},
+			ModelContextWindows: map[string]int{"qwen": 131072, "inkling": 196608},
+		},
+	}}
+	resolved := &config.ResolvedConfig{Provider: config.ProviderOpenAICompatible, Model: "qwen", ContextWindow: 131072}
+	if err := applyRunOverrides(global, resolved, "", "inkling"); err != nil {
+		t.Fatalf("applyRunOverrides() error = %v", err)
+	}
+	if resolved.ContextWindow != 196608 {
+		t.Fatalf("context window = %d, want 196608", resolved.ContextWindow)
+	}
+}
+
 func TestLoadRootRuntimeWithoutConfigNeedsSetup(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 

@@ -658,3 +658,23 @@ func TestNewClient_OpenCodeGoGeminiModelUsesGenkit(t *testing.T) {
 		t.Errorf("expected context window 1048576, got %d", genkitClient.contextWindowTokenCount)
 	}
 }
+
+func TestNewClient_ConfiguredContextWindowOverridesRegistry(t *testing.T) {
+	client, err := NewClient(&config.ResolvedConfig{
+		Provider:      config.ProviderOpenAICompatible,
+		Model:         "local-gguf",
+		APIKey:        "unused",
+		BaseURL:       "http://localhost:8080/v1",
+		ContextWindow: 32768,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	oaiClient, ok := client.(*OpenAICompatibleClient)
+	if !ok {
+		t.Fatalf("expected *OpenAICompatibleClient, got %T", client)
+	}
+	if oaiClient.contextWindowTokenCount != 32768 {
+		t.Fatalf("expected context window 32768, got %d", oaiClient.contextWindowTokenCount)
+	}
+}

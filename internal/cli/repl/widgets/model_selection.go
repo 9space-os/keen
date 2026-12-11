@@ -426,11 +426,13 @@ func (m *Model) complete() (*Model, tea.Cmd) {
 	m.globalCfg.ThinkingEffort = storedEffort
 
 	providerCfg := config.ProviderConfig{
-		APIKey:       apiKey,
-		Models:       []string{m.SelectedModel},
-		BaseURL:      existing.BaseURL,
-		Headers:      existing.Headers,
-		APIKeyHelper: existing.APIKeyHelper,
+		APIKey:              apiKey,
+		Models:              []string{m.SelectedModel},
+		BaseURL:             existing.BaseURL,
+		Headers:             existing.Headers,
+		APIKeyHelper:        existing.APIKeyHelper,
+		ContextWindow:       existing.ContextWindow,
+		ModelContextWindows: existing.ModelContextWindows,
 	}
 	if supportsBaseURL(m.SelectedProvider) && (m.updatingProviderConfig || !exists) {
 		providerCfg.BaseURL = m.BaseURLInput
@@ -479,6 +481,7 @@ func (m *Model) finishComplete(resolvedAPIKey string, providerCfg config.Provide
 	m.resolvedCfg.BaseURL = providerCfg.BaseURL
 	m.resolvedCfg.AuthMode = config.AuthModeForProvider(m.SelectedProvider)
 	m.resolvedCfg.Headers = providerCfg.Headers
+	m.resolvedCfg.ContextWindow = providerCfg.ContextWindowFor(m.SelectedModel)
 
 	if err := m.onComplete(m.SelectedProvider, m.SelectedModel, resolvedAPIKey); err != nil {
 		m.ErrorMessage = fmt.Sprintf("Failed to initialize LLM client: %v", err)

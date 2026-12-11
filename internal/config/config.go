@@ -54,6 +54,20 @@ type ProviderConfig struct {
 	APIKeyHelper string            `json:"api_key_helper,omitempty"`
 	BaseURL      string            `json:"base_url,omitempty"`
 	Headers      map[string]string `json:"headers,omitempty"`
+	// ContextWindow overrides the registry context window (in tokens) for
+	// this provider's models, e.g. the --ctx-size of a llama.cpp server.
+	ContextWindow int `json:"context_window,omitempty"`
+	// ModelContextWindows overrides ContextWindow for individual models.
+	ModelContextWindows map[string]int `json:"model_context_windows,omitempty"`
+}
+
+// ContextWindowFor returns the configured context window for model, or 0 if
+// none is configured.
+func (p ProviderConfig) ContextWindowFor(model string) int {
+	if window := p.ModelContextWindows[model]; window > 0 {
+		return window
+	}
+	return p.ContextWindow
 }
 
 type DecisionConfig struct {
@@ -77,6 +91,7 @@ type ResolvedConfig struct {
 	BaseURL        string
 	AuthMode       string
 	Headers        map[string]string
+	ContextWindow  int
 }
 
 const (
@@ -101,11 +116,13 @@ func (g *GlobalConfig) SetProviderConfig(provider string, cfg ProviderConfig) {
 	mergedModels = slices.Compact(mergedModels)
 
 	g.Providers[provider] = ProviderConfig{
-		Models:       mergedModels,
-		APIKey:       cfg.APIKey,
-		APIKeyHelper: cfg.APIKeyHelper,
-		BaseURL:      cfg.BaseURL,
-		Headers:      cfg.Headers,
+		Models:              mergedModels,
+		APIKey:              cfg.APIKey,
+		APIKeyHelper:        cfg.APIKeyHelper,
+		BaseURL:             cfg.BaseURL,
+		Headers:             cfg.Headers,
+		ContextWindow:       cfg.ContextWindow,
+		ModelContextWindows: cfg.ModelContextWindows,
 	}
 }
 
@@ -218,6 +235,7 @@ func ResolveProvider(global *GlobalConfig, provider, model, thinkingEffort strin
 		BaseURL:        provCfg.BaseURL,
 		AuthMode:       AuthModeForProvider(provider),
 		Headers:        cloneHeaders(provCfg.Headers),
+		ContextWindow:  provCfg.ContextWindowFor(model),
 	}, nil
 }
 

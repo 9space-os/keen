@@ -50,6 +50,33 @@ Notes:
 - `base_url` is required and must be the OpenAI-compatible chat completions endpoint base (usually ending in `/v1`).
 - `api_key` is sent as the `Authorization: Bearer ...` token.
 - Custom headers in `headers` are sent with every request.
+- `context_window` (optional) sets the context size in tokens for this provider's models. It takes precedence over automatic detection and the provider registry, and drives auto-compaction and the context status display. If unset, Keen detects it from llama.cpp (see below), then falls back to the registry value or a 200k default.
+
+- `model_context_windows` (optional) maps model names to context sizes and overrides `context_window` for those models.
+
+### llama.cpp Example
+
+`llama-server` exposes an OpenAI-compatible API. When neither `context_window` nor a matching `model_context_windows` entry is set, Keen reads the per-slot context size (`default_generation_settings.n_ctx`) from `llama-server`'s `/props` endpoint (the `base_url` with a trailing `/v1` replaced by `/props`) before every turn, so restarting the server with another model or `--ctx-size` is picked up automatically. A server that is still loading (HTTP 503) is queried again on the next turn; a server without `/props` (any non-llama.cpp endpoint) is not queried again.
+
+To pin the size instead, set `context_window`, or one entry per model in `model_context_windows`, and switch models with `active_model` or `keen run --model <name>`:
+
+```json
+{
+  "active_provider": "openai-compatible",
+  "active_model": "qwen3-coder",
+  "providers": {
+    "openai-compatible": {
+      "models": ["qwen3-coder", "gemma-4"],
+      "api_key": "none",
+      "base_url": "http://localhost:8080/v1",
+      "context_window": 32768,
+      "model_context_windows": {
+        "gemma-4": 131072
+      }
+    }
+  }
+}
+```
 
 ## Provider Registry
 

@@ -35,7 +35,11 @@ func NewClient(cfg *config.ResolvedConfig) (LLMClient, error) {
 	resolved.ThinkingEffort = thinkingEffort
 	cfg = &resolved
 
-	contextWindowTokenCount := contextWindowForProviderModel(providerconfig.Provider(cfg.Provider), cfg.Model)
+	contextWindowTokenCount := cfg.ContextWindow
+	if contextWindowTokenCount <= 0 {
+		contextWindowTokenCount = contextWindowForProviderModel(providerconfig.Provider(cfg.Provider), cfg.Model)
+	}
+	detectContextWindow := cfg.Provider == config.ProviderOpenAICompatible && cfg.ContextWindow <= 0
 
 	switch cfg.Provider {
 	case config.ProviderAnthropic:
@@ -109,6 +113,7 @@ func NewClient(cfg *config.ResolvedConfig) (LLMClient, error) {
 			ThinkingEffort:      cfg.ThinkingEffort,
 			BaseURL:             cfg.BaseURL,
 			ContextWindowTokens: contextWindowTokenCount,
+			DetectContextWindow: detectContextWindow,
 			Headers:             cfg.Headers,
 		})
 	case config.ProviderOpenCodeGo:

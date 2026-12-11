@@ -240,3 +240,49 @@ func TestResolveDecision_RejectsUnsupportedModel(t *testing.T) {
 		t.Fatal("expected unsupported decision model error")
 	}
 }
+
+func TestResolveProviderCarriesContextWindow(t *testing.T) {
+	global := &GlobalConfig{Providers: map[string]ProviderConfig{
+		ProviderOpenAICompatible: {APIKey: "key", BaseURL: "http://localhost:8080/v1", ContextWindow: 32768},
+	}}
+	resolved, err := ResolveProvider(global, ProviderOpenAICompatible, "local", "")
+	if err != nil {
+		t.Fatalf("ResolveProvider returned error: %v", err)
+	}
+	if resolved.ContextWindow != 32768 {
+		t.Fatalf("expected context window 32768, got %d", resolved.ContextWindow)
+	}
+
+	var parsed GlobalConfig
+	if err := json.Unmarshal([]byte(`{"providers":{"openai-compatible":{"context_window":65536}}}`), &parsed); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if parsed.Providers[ProviderOpenAICompatible].ContextWindow != 65536 {
+		t.Fatalf("expected context_window to be parsed, got %+v", parsed.Providers[ProviderOpenAICompatible])
+	}
+}
+
+func TestProviderConfigContextWindowFor(t *testing.T) {
+	cfg := ProviderConfig{
+		ContextWindow:       131072,
+		ModelContextWindows: map[string]int{"inkling-2-mini": 196608},
+	}
+	if got := cfg.ContextWindowFor("inkling-2-mini"); got != 196608 {
+		t.Fatalf("expected per-model window 196608, got %d", got)
+	}
+	if got := cfg.ContextWindowFor("qwen4-35b-a3b"); got != 131072 {
+		t.Fatalf("expected provider fallback 131072, got %d", got)
+	}
+	if got := (ProviderConfig{}).ContextWindowFor("any"); got != 0 {
+		t.Fatalf("expected 0 without configuration, got %d", got)
+	}
+
+	global := &GlobalConfig{Providers: map[string]ProviderConfig{ProviderOpenAICompatible: {APIKey: "key", ModelContextWindows: cfg.ModelContextWindows}}}
+	resolved, err := ResolveProvider(global, ProviderOpenAICompatible, "inkling-2-mini", "")
+	if err != nil {
+		t.Fatalf("ResolveProvider returned error: %v", err)
+	}
+	if resolved.ContextWindow != 196608 {
+		t.Fatalf("expected resolved window 196608, got %d", resolved.ContextWindow)
+	}
+}

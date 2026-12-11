@@ -11,5 +11,8 @@ type ClientConfig struct {
 	BaseURL             string
 	MaxRetries          int
 	ContextWindowTokens int
+	// DetectContextWindow queries the server (llama.cpp /props) for its
+	// context window before each turn, overriding ContextWindowTokens.
+	DetectContextWindow bool
 	Headers             map[string]string
 }

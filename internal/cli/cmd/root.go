@@ -274,6 +274,7 @@ func loadRootRuntime(configPath string) (*providers.Registry, *config.Loader, *c
 		BaseURL:        providerCfg.BaseURL,
 		AuthMode:       config.AuthModeForProvider(globalCfg.ActiveProvider),
 		Headers:        providerCfg.Headers,
+		ContextWindow:  providerCfg.ContextWindowFor(activeModel),
 	}
 	needsSetup := resolvedCfg.AuthMode == config.AuthModeOAuth && !keenauth.NewOAuthManager(nil).HasCredential(globalCfg.ActiveProvider)
 	return registry, loader, globalCfg, resolvedCfg, needsSetup, nil
@@ -300,6 +301,9 @@ func applyRunOverrides(globalCfg *config.GlobalConfig, resolvedCfg *config.Resol
 	}
 	if modelID != "" {
 		resolvedCfg.Model = modelID
+	}
+	if providerCfg, ok := globalCfg.GetProviderConfig(resolvedCfg.Provider); ok {
+		resolvedCfg.ContextWindow = providerCfg.ContextWindowFor(resolvedCfg.Model)
 	}
 	return nil
 }
